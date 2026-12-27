@@ -254,6 +254,8 @@
 	.["max_chat_length"] = max_chat_length
 	.["view_pixelshift"] = view_pixelshift
 	.["lighting_blur"] = lighting_blur
+	.["visibility_fade"] = visibility_fade
+	.["visibility_transition"] = visibility_transition
 	.["multiz_performance"] = multiz_performance
 	.["lighting_brightness"] = lighting_brightness
 	.["lighting_lamp_brightness"] = lighting_lamp_brightness
@@ -617,11 +619,7 @@
 			var/dirty_var
 			switch(flag)
 				if("no_antag")
-					toggles ^= NO_ANTAG
-					if(toggles & NO_ANTAG)
-						toggles &= ~MIDROUND_ANTAG
-					else
-						toggles |= MIDROUND_ANTAG
+					set_antag_roles_enabled(!!(toggles & NO_ANTAG))
 					dirty_var = "toggles"
 				if("midround_antag")
 					toggles ^= MIDROUND_ANTAG
@@ -788,6 +786,22 @@
 					if(user?.hud_used)
 						var/datum/hud/H = user.hud_used
 						H.refresh_plane_backdrops(user, list(LIGHTING_PLANE, GAME_PLANE, ABOVE_WALL_PLANE, WALL_PLANE, FLOOR_PLANE, EMISSIVE_PLANE, LIGHTING_LAMPS_PLANE, FLOOR_LIGHTING_LAMPS_PLANE, LIGHTING_LAMPS_SELFGLOW, FLOOR_LIGHTING_LAMPS_SELFGLOW, LIGHTING_LAMPS_GLARE, FLOOR_LIGHTING_LAMPS_GLARE, LIGHTING_EXPOSURE_PLANE, O_LIGHTING_VISUAL_PLANE))
+				if("visibility_fade")
+					if(user.client.prefs != src || !isnum(value) || value != sanitize_integer(value, 0, VISIBILITY_FADE_MAX, null))
+						return FALSE
+					if(visibility_fade == value)
+						return TRUE
+					visibility_fade = value
+					dirty_var = "visibility_fade"
+					user.hud_used?.refresh_plane_backdrops(user, list(BLACKNESS_PLANE))
+				if("visibility_transition")
+					if(user.client.prefs != src || !isnum(value) || value != sanitize_integer(value, 0, VISIBILITY_TRANSITION_MAX, null))
+						return FALSE
+					if(visibility_transition == value)
+						return TRUE
+					visibility_transition = value
+					dirty_var = "visibility_transition"
+					user.hud_used?.refresh_plane_backdrops(user, list(BLACKNESS_PLANE))
 				if("lighting_brightness")
 					lighting_brightness = clamp(text2num(value), LIGHTING_BRIGHTNESS_MIN, LIGHTING_BRIGHTNESS_MAX)
 					if(user?.hud_used)

@@ -86,7 +86,7 @@
 	var/static/list/keys = list(
 		"real_name", "character_slot_name", "nameless", "age", "gender", "custom_species", "custom_names", "be_random_name",
 		"hide_ckey", "custom_blood_color", "blood_color", "blood_type", "prefered_security_department", "preferred_ai_core_display",
-		"pda_color", "pda_style", "pda_skin", "pda_ringtone", "pda_theme", "silicon_lawset", "jumpsuit_style",
+		"pda_color", "pda_style", "pda_skin", "pda_ringtone", "pda_theme", "silicon_lawset", "jumpsuit_style", "rig_hardlight_layers",
 		"features", "skin_tone", "use_custom_skin_tone", "eye_type", "split_eye_colors", "left_eye_color", "right_eye_color",
 		"blink_enabled", "blink_style", "blink_speed", "eyelid_color",
 		"hair_style", "hair_color", "facial_hair_style", "facial_hair_color", "grad_style", "grad_color",
@@ -492,9 +492,11 @@
 
 	fields += list(color_ff("mcolor", "Основной цвет тела", FEATURE_COLOR_MUTANT))
 	var/list/vox_color = color_ff("vox_body_color", "Цвет чешуи", FEATURE_COLOR_PLAIN) // Bluemoon ADD
-	vox_color["hint"] = "Цвет модели BlueMoon. Естественная окраска — #[VOX_BODY_COLOR_DEFAULT]."
+	vox_color["hint"] = "Цвет чешуи моделей BlueMoon и Paradise. Значение по умолчанию возвращает естественную окраску модели; конечности и хвост окрашиваются отдельно."
 	fields += list(vox_color)
-	fields += list(list_ff("vox_paradise_skin_tone", "Тон кожи Paradise", get_vox_paradise_skin_tone_options(), hint = "Готовые оттенки модели Paradise. Стиль хвоста выбирается отдельно.")) // Bluemoon ADD
+	var/list/vox_limb_color = color_ff("vox_limb_color", "Цвет конечностей", FEATURE_COLOR_PLAIN) // Bluemoon ADD
+	vox_limb_color["hint"] = "Цвет рук и ног модели Paradise. Значение по умолчанию возвращает оригинальную окраску конечностей."
+	fields += list(vox_limb_color)
 	fields += list(color_ff("mcolor2", "Вторичный цвет тела", FEATURE_COLOR_MUTANT))
 	fields += list(color_ff("mcolor3", "Третичный цвет тела", FEATURE_COLOR_MUTANT))
 	fields += list(ff("genitals_use_skintone", "Гениталии в цвет кожи", FEATURE_BOOL))
@@ -752,6 +754,7 @@
 		prefs.chosen_limb_id = species.limbs_id || species.id
 	data["hasPuddleSlime"] = (species.type == /datum/species/jelly/roundstartslime)
 	data["puddleSlime"] = !!prefs.features["puddle_slime_fea"]
+	data["slimeIndependentHair"] = !!prefs.features["slime_independent_hair"]
 	data["hasScars"] = (HAS_FLESH in species.species_traits) || (HAS_BONE in species.species_traits)
 	data["jumpsuitStyle"] = prefs.jumpsuit_style
 	data["jumpsuitStyles"] = list(PREF_SUIT = "Комбинезон", PREF_SKIRT = "Юбка")
@@ -781,7 +784,7 @@
 	data["skinToneCustom"] = !!CONFIG_GET(flag/allow_custom_skintones)
 	data["hasMutantColors"] = (MUTCOLORS in species.species_traits) || (MUTCOLORS_PARTSONLY in species.species_traits)
 	data["canChangeVoxBodyColor"] = can_dye_vox_body(species, prefs.features["vox_body_model"]) // Bluemoon ADD
-	data["canChangeVoxParadiseSkinTone"] = can_choose_vox_paradise_skin_tone(species, prefs.features["vox_body_model"]) // Bluemoon ADD
+	data["canChangeVoxLimbColor"] = can_dye_vox_limbs(species, prefs.features["vox_body_model"]) // Bluemoon ADD
 	data["canChangeBodySize"] = data["hasMutantColors"] || species.allow_custom_body_size // Bluemoon ADD
 
 	data["hasEyes"] = !(NOEYES in species.species_traits)
@@ -835,6 +838,10 @@
 
 /datum/character_setup/proc/read_feature_value(list/field)
 	var/key = field["key"]
+	if(field["type"] == FEATURE_COLOR && key == "vox_body_color") // Bluemoon ADD: Показывать естественный цвет текущей модели, пока не выбран свой оттенок.
+		return color_to_ui(get_vox_body_display_color(prefs.features))
+	if(field["type"] == FEATURE_COLOR && key == "vox_limb_color") // Bluemoon ADD: Показывать естественный цвет конечностей, пока не выбран свой оттенок.
+		return color_to_ui(get_vox_limb_display_color(prefs.features))
 	var/raw
 	if(field["scope"] == FEATURE_SCOPE_PREF)
 		if(!(key in prefs.vars))
@@ -2422,6 +2429,9 @@
 			rows += list(part_color_row("Третичный цвет", tertiary_extra, feats[tertiary_extra]))
 		return rows
 
+	if(part == "mam_tail" && istype(prefs.pref_species, /datum/species/mammal/vox)) // Bluemoon ADD: Хвост вокса перекрашивается в своей карточке в разделе «Части тела».
+		rows += list(part_color_row("Цвет", "vox_tail_color", get_vox_tail_color(feats, FALSE)))
+		return rows
 	if(feats["color_scheme"] != ADVANCED_CHARACTER_COLORING)
 		return rows
 	var/part_value = feats[part] || (species_parts ? species_parts[part] : null)
@@ -2489,6 +2499,8 @@
 			return FEATURE_COLOR_RESET
 		if("mcolor", "mcolor2", "mcolor3")
 			return FEATURE_COLOR_MUTANT
+		if("vox_body_color", "vox_limb_color", "vox_tail_color")
+			return FEATURE_COLOR_PLAIN
 	return FEATURE_COLOR_LIMITED
 
 /datum/character_setup/proc/mutant_color_black_reset(key)
@@ -2578,7 +2590,7 @@
 		return
 	if(key == "vox_body_color" && !can_dye_vox_body(prefs.pref_species, prefs.features["vox_body_model"])) // Bluemoon ADD
 		return
-	if(key == "vox_paradise_skin_tone" && !can_choose_vox_paradise_skin_tone(prefs.pref_species, prefs.features["vox_body_model"])) // Bluemoon ADD
+	if(key == "vox_limb_color" && !can_dye_vox_limbs(prefs.pref_species, prefs.features["vox_body_model"])) // Bluemoon ADD
 		return
 	var/list/field
 	for(var/list/candidate in get_feature_fields())
@@ -2673,6 +2685,8 @@
 				return
 			if(key == "vox_body_color") // Bluemoon ADD
 				new_color = sanitize_vox_body_color(new_color)
+			if(key == "vox_limb_color") // Bluemoon ADD
+				new_color = sanitize_vox_limb_color(new_color)
 			write_feature(key, new_color, scope)
 
 		if(FEATURE_CYCLE)
@@ -2764,9 +2778,13 @@
 			break
 	if(!row)
 		return
+	if(key == "vox_tail_color" && !can_dye_vox_tail(prefs.pref_species)) // Bluemoon ADD
+		return
 	var/new_color = sanitize_color_value(params["color"], row["colorCheck"], row["blackReset"], prefs.features[key])
 	if(isnull(new_color))
 		return
+	if(key == "vox_tail_color") // Bluemoon ADD
+		new_color = sanitize_vox_tail_color(new_color)
 	prefs.features[key] = new_color
 	preview_dirty = TRUE
 
@@ -3096,6 +3114,7 @@
 
 	options_cache = list(
 		"bloodTypes" = blood_type_options,
+		"rigHardlightOptions" = GLOB.rig_hardlight_options,
 		"securityDepts" = GLOB.security_depts_prefs,
 		"aiCoreScreens" = GLOB.ai_core_display_screens,
 		"pdaStyles" = GLOB.pda_styles,
@@ -3225,9 +3244,8 @@
 	data["bloodColor"] = prefs.blood_color
 	data["bloodType"] = prefs.blood_type
 	data["canSelectBloodType"] = prefs.pref_species.can_choose_blood_type()
-	// Старое отображение хвоста костюма отключено в пользу Hardlight; сохранено для восстановления.
-	// data["hardsuitWithTail"] = !!prefs.features["hardsuit_with_tail"]
-	data["hardsuitWithTail"] = FALSE // Compatibility with cached old TGUI clients.
+	data["hardsuitWithTail"] = !!prefs.features["hardsuit_with_tail"]
+	data["rigHardlightLayers"] = prefs.rig_hardlight_layers
 
 	data["secDept"] = prefs.prefered_security_department
 	data["aiCoreDisplay"] = prefs.preferred_ai_core_display
@@ -4239,13 +4257,20 @@
 			prefs.custom_blood_color = TRUE
 			return TRUE
 
-		// Старое отображение хвоста костюма отключено в пользу Hardlight; сохранено для восстановления.
-		// if("toggle_hardsuit_with_tail")
-		// 	prefs.features["hardsuit_with_tail"] = !prefs.features["hardsuit_with_tail"]
-		// 	preview_dirty = TRUE
-		// 	return TRUE
 		if("toggle_hardsuit_with_tail")
-			return FALSE // Ignore stale TGUI actions without changing saved preferences.
+			prefs.features["hardsuit_with_tail"] = !prefs.features["hardsuit_with_tail"]
+			preview_dirty = TRUE
+			return TRUE
+
+		if("toggle_rig_hardlight_layer")
+			var/layer_key = params["key"]
+			if(!istext(layer_key) || !(layer_key in GLOB.rig_hardlight_options))
+				return FALSE
+			if(layer_key in prefs.rig_hardlight_layers)
+				prefs.rig_hardlight_layers -= layer_key
+			else
+				prefs.rig_hardlight_layers += layer_key
+			return TRUE
 
 		if("set_sec_dept")
 			var/new_dept = params["value"]
@@ -4865,6 +4890,13 @@
 			to_chat(usr, "<span class='notice'>All scar slots cleared. Please save character to confirm.</span>")
 			for(var/scar_slot in 1 to 5)
 				prefs.scars_list["[scar_slot]"] = ""
+			return TRUE
+
+		if("set_slime_independent_hair")
+			if(!istype(prefs.pref_species, /datum/species/jelly/roundstartslime) || !(params["value"] in list(TRUE, FALSE)))
+				return FALSE
+			prefs.features["slime_independent_hair"] = params["value"]
+			preview_dirty = TRUE
 			return TRUE
 
 		if("set_puddle_slime")
